@@ -27,12 +27,11 @@ class MedicationProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Try to initialize notifications, but don't fail if it doesn't work
       try {
         await _notificationService.initialize();
+        _notificationService.onNotificationAction = _handleNotificationAction;
       } catch (e) {
         debugPrint('Warning: Notification service failed to initialize: $e');
-        // Continue anyway - notifications are optional
       }
 
       await loadMedications();
@@ -47,9 +46,46 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
+  // Handle notification actions (Take/Skip from notification)
+  void _handleNotificationAction(String action, String? payload) {
+    if (payload == null) return;
+
+    try {
+      // Parse payload: "medicationId:HH:MM"
+      final parts = payload.split(':');
+      if (parts.length < 2) {
+        debugPrint('Invalid notification payload format: $payload');
+        return;
+      }
+
+      final medicationId = int.parse(parts[0]);
+      final hour = int.parse(parts[1]);
+      final minute = int.parse(parts[2]);
+
+      final now = DateTime.now();
+      final scheduledTime = DateTime(now.year, now.month, now.day, hour, minute);
+
+      if (action == 'take') {
+        logMedicationDose(
+          medicationId: medicationId,
+          scheduledTime: scheduledTime,
+          status: 'taken',
+          takenTime: DateTime.now(),
+        );
+      } else if (action == 'skip') {
+        logMedicationDose(
+          medicationId: medicationId,
+          scheduledTime: scheduledTime,
+          status: 'skipped',
+        );
+      }
+    } catch (e) {
+      debugPrint('Error handling notification action: $e');
+    }
+  }
+
   // ==================== MEDICATION OPERATIONS ====================
 
-  // Load all medications from database
   Future<void> loadMedications() async {
     try {
       _medications = await _dbService.getAllMedications();
@@ -60,29 +96,20 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Add a new medication
   Future<bool> addMedication(Medication medication) async {
     _isLoading = true;
     notifyListeners();
 
     try {
-      // Save to database
       final newMedication = await _dbService.createMedication(medication);
 
-      // Try to schedule notifications, but don't fail if it doesn't work
       try {
-        await _notificationService.scheduleMedicationNotification(
-          newMedication,
-        );
+        await _notificationService.scheduleMedicationNotification(newMedication);
       } catch (e) {
         debugPrint('Warning: Failed to schedule notifications: $e');
-        // Continue anyway - notifications are optional
       }
 
-      // Create initial scheduled history entries for today
       await _createTodayHistoryEntries(newMedication);
-
-      // Reload data
       await loadMedications();
       await loadTodayHistory();
 
@@ -99,20 +126,20 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Update existing medication
   Future<bool> updateMedication(Medication medication) async {
     _isLoading = true;
     notifyListeners();
 
     try {
-      // Update in database
       await _dbService.updateMedication(medication);
 
-      // Reschedule notifications
-      await _notificationService.cancelMedicationNotifications(medication.id!);
-      await _notificationService.scheduleMedicationNotification(medication);
+      try {
+        await _notificationService.cancelMedicationNotifications(medication.id!);
+        await _notificationService.scheduleMedicationNotification(medication);
+      } catch (e) {
+        debugPrint('Warning: Failed to reschedule notifications: $e');
+      }
 
-      // Reload data
       await loadMedications();
 
       _errorMessage = null;
@@ -128,19 +155,18 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Delete medication
   Future<bool> deleteMedication(int medicationId) async {
     _isLoading = true;
     notifyListeners();
 
     try {
-      // Cancel notifications
-      await _notificationService.cancelMedicationNotifications(medicationId);
+      try {
+        await _notificationService.cancelMedicationNotifications(medicationId);
+      } catch (e) {
+        debugPrint('Warning: Failed to cancel notifications: $e');
+      }
 
-      // Delete from database
       await _dbService.deleteMedication(medicationId);
-
-      // Reload data
       await loadMedications();
       await loadTodayHistory();
 
@@ -157,19 +183,13 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Deactivate medication (soft delete)
   Future<bool> deactivateMedication(int medicationId) async {
     _isLoading = true;
     notifyListeners();
 
     try {
-      // Cancel notifications
       await _notificationService.cancelMedicationNotifications(medicationId);
-
-      // Deactivate in database
       await _dbService.deactivateMedication(medicationId);
-
-      // Reload data
       await loadMedications();
 
       _errorMessage = null;
@@ -187,7 +207,6 @@ class MedicationProvider extends ChangeNotifier {
 
   // ==================== HISTORY OPERATIONS ====================
 
-  // Load today's medication history
   Future<void> loadTodayHistory() async {
     try {
       _todayHistory = await _dbService.getTodayHistory();
@@ -198,7 +217,6 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Create history entries for today's doses
   Future<void> _createTodayHistoryEntries(Medication medication) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -208,15 +226,8 @@ class MedicationProvider extends ChangeNotifier {
       final hour = int.parse(timeParts[0]);
       final minute = int.parse(timeParts[1]);
 
-      final scheduledTime = DateTime(
-        today.year,
-        today.month,
-        today.day,
-        hour,
-        minute,
-      );
+      final scheduledTime = DateTime(today.year, today.month, today.day, hour, minute);
 
-      // Only create if the time hasn't passed yet
       if (scheduledTime.isAfter(now)) {
         final history = MedicationHistory(
           medicationId: medication.id!,
@@ -228,7 +239,6 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Mark medication as taken
   Future<bool> markMedicationTaken(int historyId, {String? notes}) async {
     try {
       await _dbService.markMedicationTaken(historyId, notes: notes);
@@ -242,7 +252,6 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Log a medication dose (create history entry)
   Future<bool> logMedicationDose({
     required int medicationId,
     required DateTime scheduledTime,
@@ -271,7 +280,6 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Get history for specific medication
   Future<List<MedicationHistory>> getMedicationHistory(int medicationId) async {
     try {
       return await _dbService.getMedicationHistory(medicationId);
@@ -282,7 +290,6 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Get history for date range
   Future<List<MedicationHistory>> getHistoryByDateRange(
     DateTime startDate,
     DateTime endDate,
@@ -298,7 +305,6 @@ class MedicationProvider extends ChangeNotifier {
 
   // ==================== STATISTICS ====================
 
-  // Get adherence rate for a specific medication
   Future<double> getMedicationAdherence(int medicationId, int days) async {
     try {
       return await _dbService.getMedicationAdherence(medicationId, days);
@@ -308,7 +314,6 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Get overall adherence rate
   Future<double> getOverallAdherence(int days) async {
     try {
       return await _dbService.getOverallAdherence(days);
@@ -318,19 +323,11 @@ class MedicationProvider extends ChangeNotifier {
     }
   }
 
-  // Get today's scheduled doses count
-  int getTodayScheduledCount() {
-    return _todayHistory.length;
-  }
+  int getTodayScheduledCount() => _todayHistory.length;
 
-  // Get today's taken doses count
-  int getTodayTakenCount() {
-    return _todayHistory
-        .where((history) => history.status == MedicationStatus.taken)
-        .length;
-  }
+  int getTodayTakenCount() =>
+      _todayHistory.where((history) => history.status == MedicationStatus.taken).length;
 
-  // Get today's adherence percentage
   double getTodayAdherence() {
     final scheduled = getTodayScheduledCount();
     if (scheduled == 0) return 0.0;
@@ -338,15 +335,11 @@ class MedicationProvider extends ChangeNotifier {
     return (taken / scheduled) * 100;
   }
 
-  // ==================== UTILITY METHODS ====================
-
-  // Clear error message
   void clearError() {
     _errorMessage = null;
     notifyListeners();
   }
 
-  // Refresh all data
   Future<void> refresh() async {
     await loadMedications();
     await loadTodayHistory();

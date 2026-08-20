@@ -8,6 +8,9 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _notifications =
       FlutterLocalNotificationsPlugin();
 
+  // Callback for when user taps action buttons
+  Function(String action, String? payload)? onNotificationAction;
+
   NotificationService._init();
 
   // Initialize notification service
@@ -51,7 +54,13 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    await androidPlugin?.requestNotificationsPermission();
+
+    if (androidPlugin != null) {
+      await androidPlugin.requestNotificationsPermission();
+
+      // Request exact alarm permission for Android 12+ (API 31+)
+      await androidPlugin.requestExactAlarmsPermission();
+    }
 
     // Request iOS permissions
     final iosPlugin = _notifications
@@ -63,14 +72,44 @@ class NotificationService {
 
   // Handle notification tap
   void _onNotificationTapped(NotificationResponse response) {
-    // This is where you can navigate to specific screens when user taps notification
-    // For now, we'll just print the payload
-    print('Notification tapped with payload: ${response.payload}');
-    // TODO: Navigate to medication detail screen using payload (medication ID)
+    print(
+      'Notification response: action=${response.actionId}, payload=${response.payload}',
+    );
+
+    // Parse medication ID and time from payload
+    // Payload format: "medicationId:time"
+    final parts = response.payload?.split(':');
+    final medicationId = parts?[0];
+    final time = parts?[1];
+
+    // Handle different actions
+    if (response.actionId == 'take_now') {
+      print('User marked medication as taken: $medicationId at $time');
+      // Notify the app to mark as taken
+      if (onNotificationAction != null && medicationId != null) {
+        onNotificationAction!('take', '$medicationId:$time');
+      }
+    } else if (response.actionId == 'skip') {
+      print('User skipped medication: $medicationId at $time');
+      // Notify the app to mark as skipped
+      if (onNotificationAction != null && medicationId != null) {
+        onNotificationAction!('skip', '$medicationId:$time');
+      }
+    } else {
+      print('Notification tapped, payload: ${response.payload}');
+      // User tapped the notification itself
+      if (onNotificationAction != null && medicationId != null) {
+        onNotificationAction!('open', medicationId);
+      }
+    }
   }
 
   // Schedule notification for a specific medication
   Future<void> scheduleMedicationNotification(Medication medication) async {
+    print('📅 Scheduling notifications for: ${medication.name}');
+    print('📅 Medication ID: ${medication.id}');
+    print('📅 Times: ${medication.times}');
+
     // Cancel existing notifications for this medication first
     await cancelMedicationNotifications(medication.id!);
 
@@ -81,18 +120,27 @@ class NotificationService {
       final hour = int.parse(timeParts[0]);
       final minute = int.parse(timeParts[1]);
 
+      print('📅 Scheduling notification $i: ${hour}:${minute}');
+
       // Generate unique ID for each notification (medicationId * 100 + index)
       final notificationId = (medication.id! * 100) + i;
 
-      await _scheduleNotification(
-        id: notificationId,
-        title: 'Time to take your medication',
-        body: '${medication.name} - ${medication.dosage}',
-        hour: hour,
-        minute: minute,
-        payload: medication.id.toString(),
-      );
+      try {
+        await _scheduleNotification(
+          id: notificationId,
+          title: '💊 Time for ${medication.name}',
+          body: 'Take ${medication.dosage} now',
+          hour: hour,
+          minute: minute,
+          payload: '${medication.id}:$time', // medicationId:time format
+        );
+        print('✅ Notification $notificationId scheduled successfully');
+      } catch (e) {
+        print('❌ Failed to schedule notification $notificationId: $e');
+      }
     }
+
+    print('📅 Finished scheduling for ${medication.name}');
   }
 
   // Schedule a single notification
@@ -118,7 +166,7 @@ class NotificationService {
     // Convert to timezone-aware datetime
     final tzScheduledDate = tz.TZDateTime.from(scheduledDate, tz.local);
 
-    // Android notification details
+    // Android notification details with actions
     const AndroidNotificationDetails androidDetails =
         AndroidNotificationDetails(
           'medication_reminders',
@@ -128,6 +176,23 @@ class NotificationService {
           priority: Priority.high,
           playSound: true,
           enableVibration: true,
+          // Remove the custom icon - use default
+          // icon: 'app_icon',
+          styleInformation: BigTextStyleInformation(''),
+          actions: <AndroidNotificationAction>[
+            AndroidNotificationAction(
+              'take_now',
+              '✓ Take Now',
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+            AndroidNotificationAction(
+              'skip',
+              '✕ Skip',
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+          ],
         );
 
     // iOS notification details

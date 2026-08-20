@@ -30,6 +30,7 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
   Future<void> _loadHistory() async {
     final provider = context.read<MedicationProvider>();
     final history = await provider.getMedicationHistory(widget.medication.id!);
+    if (!mounted) return;
     setState(() {
       _history = history;
       _isLoadingHistory = false;
@@ -42,9 +43,7 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
     final minute = int.parse(parts[1]);
     final timeOfDay = TimeOfDay(hour: hour, minute: minute);
     final period = timeOfDay.period == DayPeriod.am ? 'AM' : 'PM';
-    final displayHour = timeOfDay.hourOfPeriod == 0
-        ? 12
-        : timeOfDay.hourOfPeriod;
+    final displayHour = timeOfDay.hourOfPeriod == 0 ? 12 : timeOfDay.hourOfPeriod;
     return '$displayHour:${minute.toString().padLeft(2, '0')} $period';
   }
 
@@ -67,7 +66,7 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete Medication'),
+        title: const Text('Delete medication'),
         content: Text(
           'Are you sure you want to delete ${widget.medication.name}? This action cannot be undone.',
         ),
@@ -78,9 +77,7 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
           ),
           TextButton(
             onPressed: () {
-              context.read<MedicationProvider>().deleteMedication(
-                widget.medication.id!,
-              );
+              context.read<MedicationProvider>().deleteMedication(widget.medication.id!);
               Navigator.pop(context); // Close dialog
               Navigator.pop(context); // Go back to home
             },
@@ -95,10 +92,10 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(widget.medication.name),
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.background,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         actions: [
@@ -108,8 +105,7 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) =>
-                      EditMedicationScreen(medication: widget.medication),
+                  builder: (context) => EditMedicationScreen(medication: widget.medication),
                 ),
               ).then((_) => Navigator.pop(context));
             },
@@ -117,28 +113,23 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
         ],
       ),
       body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Medication Details Section
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-              ),
+            AccentCard(
+              accentColor: AppColors.primary,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Medication Details', style: AppStyles.heading3),
+                  Text('Medication details', style: AppStyles.heading3),
                   const SizedBox(height: AppSpacing.md),
                   _buildDetailRow(
                     icon: Icons.medication,
                     label: 'Dosage',
                     value: widget.medication.dosage,
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                   _buildDetailRow(
                     icon: Icons.repeat,
                     label: 'Frequency',
@@ -147,103 +138,91 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: AppSpacing.md),
 
-            // Reminder Schedule Section
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-              ),
+            AccentCard(
+              accentColor: AppColors.upcomingAccent,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Reminder Schedule', style: AppStyles.heading3),
+                  Text('Reminder schedule', style: AppStyles.heading3),
                   const SizedBox(height: AppSpacing.md),
                   ...widget.medication.times.map((time) {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                       child: Row(
                         children: [
-                          const Icon(
-                            Icons.notifications_outlined,
-                            size: 20,
-                            color: AppColors.primary,
-                          ),
+                          const Icon(Icons.notifications_outlined, size: 20, color: AppColors.primary),
                           const SizedBox(width: AppSpacing.sm),
                           Text(_formatTime(time), style: AppStyles.bodyLarge),
                         ],
                       ),
                     );
-                  }).toList(),
+                  }),
                 ],
               ),
             ),
+            const SizedBox(height: AppSpacing.md),
 
-            // Dose History Section
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.border, width: 0.75),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Dose History', style: AppStyles.heading3),
+                  Text('Dose history', style: AppStyles.heading3),
                   const SizedBox(height: AppSpacing.md),
                   _isLoadingHistory
                       ? const Center(
                           child: Padding(
                             padding: EdgeInsets.all(AppSpacing.lg),
-                            child: CircularProgressIndicator(),
+                            child: CircularProgressIndicator(color: AppColors.primary),
                           ),
                         )
                       : _history.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.xl),
-                            child: Column(
-                              children: [
-                                Icon(
-                                  Icons.history,
-                                  size: 48,
-                                  color: Colors.grey.shade400,
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(AppSpacing.xl),
+                                child: Column(
+                                  children: [
+                                    Icon(Icons.history, size: 48, color: Colors.grey.shade400),
+                                    const SizedBox(height: AppSpacing.sm),
+                                    Text('No history yet', style: AppStyles.bodyMedium),
+                                  ],
                                 ),
-                                const SizedBox(height: AppSpacing.sm),
-                                Text(
-                                  'No history yet',
-                                  style: AppStyles.bodyMedium,
-                                ),
-                              ],
+                              ),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: _history.length,
+                              separatorBuilder: (context, index) =>
+                                  const Divider(color: AppColors.border),
+                              itemBuilder: (context, index) => _buildHistoryItem(_history[index]),
                             ),
-                          ),
-                        )
-                      : ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _history.length,
-                          separatorBuilder: (context, index) => const Divider(),
-                          itemBuilder: (context, index) {
-                            final historyItem = _history[index];
-                            return _buildHistoryItem(historyItem);
-                          },
-                        ),
                 ],
               ),
             ),
+            const SizedBox(height: AppSpacing.md),
 
-            // Delete Button
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _showDeleteDialog,
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete Medication'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.missedDoses,
-                    side: const BorderSide(color: AppColors.missedDoses),
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.md,
-                    ),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _showDeleteDialog,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete medication'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.missedDoses,
+                  side: const BorderSide(color: AppColors.missedDoses),
+                  backgroundColor: AppColors.surface,
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
                 ),
               ),
@@ -254,20 +233,13 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
     );
   }
 
-  Widget _buildDetailRow({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
+  Widget _buildDetailRow({required IconData icon, required String label, required String value}) {
     return Row(
       children: [
         Icon(icon, size: 20, color: AppColors.textSecondary),
         const SizedBox(width: AppSpacing.sm),
         Text('$label: ', style: AppStyles.bodyMedium),
-        Text(
-          value,
-          style: AppStyles.bodyLarge.copyWith(fontWeight: FontWeight.w600),
-        ),
+        Text(value, style: AppStyles.bodyLarge.copyWith(fontWeight: FontWeight.w600)),
       ],
     );
   }
@@ -284,12 +256,9 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
               children: [
                 Text(
                   _formatDateTime(history.scheduledTime),
-                  style: AppStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: AppStyles.bodyMedium.copyWith(fontWeight: FontWeight.w500),
                 ),
-                if (history.takenTime != null &&
-                    history.status == MedicationStatus.taken)
+                if (history.takenTime != null && history.status == MedicationStatus.taken)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
